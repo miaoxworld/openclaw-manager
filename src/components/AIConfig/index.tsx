@@ -66,12 +66,13 @@ const MODEL_PRESETS: Record<string, Pick<ModelConfig, 'input' | 'reasoning' | 'c
   'MiniMax-M3': {
     input: ['text', 'image', 'video'],
     reasoning: true,
-    cost: { input: 0.6, output: 2.4, cache_read: 0.12, cache_write: null },
+    // Standard context tier; the configuration schema has no tiered pricing field.
+    cost: { input: 0.3, output: 1.2, cache_read: 0.06, cache_write: null },
   },
-  'MiniMax-M2.7': {
-    input: ['text'],
+  'MiniMax-M3.1-Flash': {
+    input: ['text', 'image', 'video'],
     reasoning: true,
-    cost: { input: 0.3, output: 1.2, cache_read: 0.06, cache_write: 0.375 },
+    cost: { input: 0.15, output: 0.6, cache_read: 0.015, cache_write: null },
   },
 };
 
@@ -129,7 +130,7 @@ interface ProviderDialogProps {
   editingProvider?: ConfiguredProvider | null;
 }
 
-function ProviderDialog({ officialProviders, onClose, onSave, editingProvider }: ProviderDialogProps) {
+export function ProviderDialog({ officialProviders, onClose, onSave, editingProvider }: ProviderDialogProps) {
   const { t } = useTranslation();
   const isEditing = !!editingProvider;
   const [step, setStep] = useState<'select' | 'configure'>(isEditing ? 'configure' : 'select');
@@ -253,8 +254,12 @@ function ProviderDialog({ officialProviders, onClose, onSave, editingProvider }:
     try {
       // 构建模型配置
       const models: ModelConfig[] = selectedModels.map(modelId => {
-        const suggested = selectedOfficial?.suggested_models.find(m => m.id === modelId);
-        const preset = MODEL_PRESETS[modelId];
+        const isDirectMiniMax = selectedOfficial?.id === 'minimax'
+          && PROVIDER_ENDPOINTS.minimax.some(endpoint => endpoint.base_url === baseUrl);
+        const suggested = selectedOfficial?.id !== 'minimax' || isDirectMiniMax
+          ? selectedOfficial?.suggested_models.find(m => m.id === modelId)
+          : undefined;
+        const preset = isDirectMiniMax ? MODEL_PRESETS[modelId] : undefined;
         // 编辑模式下，保留原有模型的配置
         const existingModel = editingProvider?.models.find(m => m.id === modelId);
         return {
