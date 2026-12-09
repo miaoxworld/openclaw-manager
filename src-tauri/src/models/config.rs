@@ -102,10 +102,10 @@ pub struct ModelConfig {
     #[serde(default)]
     pub input: Vec<String>,
     /// 上下文窗口大小
-    #[serde(rename = "contextWindow", default)]
+    #[serde(rename = "contextWindow", alias = "context_window", default)]
     pub context_window: Option<u32>,
     /// 最大输出 Token
-    #[serde(rename = "maxTokens", default)]
+    #[serde(rename = "maxTokens", alias = "max_tokens", default)]
     pub max_tokens: Option<u32>,
     /// 是否支持推理模式
     #[serde(default)]
@@ -115,6 +115,42 @@ pub struct ModelConfig {
     pub cost: Option<ModelCostConfig>,
 }
 
+impl ModelConfig {
+    pub fn to_provider_json(
+        &self,
+        api_type: &str,
+        existing: Option<&serde_json::Value>,
+    ) -> serde_json::Value {
+        // The provider dialog does not expose all saved model settings.
+        if let Some(saved) = existing {
+            return saved.clone();
+        }
+        let mut model = serde_json::json!({
+            "id": self.id,
+            "name": self.name,
+            "api": self.api.as_deref().unwrap_or(api_type),
+            "input": if self.input.is_empty() { vec!["text".to_string()] } else { self.input.clone() },
+        });
+        if let Some(value) = self.context_window {
+            model["contextWindow"] = serde_json::json!(value);
+        }
+        if let Some(value) = self.max_tokens {
+            model["maxTokens"] = serde_json::json!(value);
+        }
+        if let Some(value) = self.reasoning {
+            model["reasoning"] = serde_json::json!(value);
+        }
+        model["cost"] = self
+            .cost
+            .as_ref()
+            .map(|cost| serde_json::json!(cost))
+            .unwrap_or_else(
+                || serde_json::json!({"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}),
+            );
+        model
+    }
+}
+
 /// 模型成本配置
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelCostConfig {
@@ -122,10 +158,15 @@ pub struct ModelCostConfig {
     pub input: f64,
     #[serde(default)]
     pub output: f64,
-    #[serde(rename = "cacheRead", default)]
+    #[serde(rename = "cacheRead", alias = "cache_read", default)]
     pub cache_read: f64,
-    #[serde(rename = "cacheWrite", default)]
-    pub cache_write: f64,
+    #[serde(
+        rename = "cacheWrite",
+        alias = "cache_write",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cache_write: Option<f64>,
 }
 
 /// 网关配置
@@ -436,3 +477,6 @@ pub struct AgentBinding {
     pub account_id: Option<String>,
 }
 
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

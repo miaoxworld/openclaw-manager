@@ -348,12 +348,28 @@ pub async fn get_official_providers() -> Result<Vec<OfficialProvider>, String> {
             docs_url: Some("https://docs.openclaw.ai/providers/minimax".to_string()),
             suggested_models: vec![
                 SuggestedModel {
-                    id: "minimax-m2.1".to_string(),
-                    name: "MiniMax M2.1".to_string(),
-                    description: Some("最新模型".to_string()),
-                    context_window: Some(200000),
-                    max_tokens: Some(8192),
+                    id: "MiniMax-M3.1-Flash".to_string(),
+                    name: "MiniMax M3.1 Flash".to_string(),
+                    description: Some("Fast adaptive reasoning".to_string()),
+                    context_window: Some(1000000),
+                    max_tokens: Some(524288),
                     recommended: true,
+                },
+                SuggestedModel {
+                    id: "MiniMax-M4".to_string(),
+                    name: "MiniMax M4".to_string(),
+                    description: Some("Multimodal adaptive reasoning".to_string()),
+                    context_window: Some(1000000),
+                    max_tokens: Some(262144),
+                    recommended: false,
+                },
+                SuggestedModel {
+                    id: "MiniMax-M3".to_string(),
+                    name: "MiniMax M3".to_string(),
+                    description: Some("Flagship reasoning".to_string()),
+                    context_window: Some(1000000),
+                    max_tokens: Some(8192),
+                    recommended: false,
                 },
             ],
         },
@@ -581,51 +597,46 @@ pub async fn save_provider(
         config["agents"]["defaults"]["models"] = json!({});
     }
 
-    // 构建模型配置
+    // Keep saved MiniMax metadata, including custom transport options.
+    let preserve_saved = provider_name == "minimax"
+        || provider_name.starts_with("minimax-")
+        || base_url.starts_with("https://api.minimax.io/")
+        || base_url.starts_with("https://api.minimaxi.com/")
+        || models
+            .iter()
+            .any(|model| model.id.to_ascii_lowercase().starts_with("minimax-"));
+    let existing_provider = &config["models"]["providers"][&provider_name];
+    let previous_api = existing_provider["models"]
+        .get(0)
+        .and_then(|model| model["api"].as_str());
+    let protocol_changed = previous_api.is_some_and(|previous| previous != api_type);
     let models_json: Vec<Value> = models
         .iter()
-        .map(|m| {
-            let mut model_obj = json!({
-                "id": m.id,
-                "name": m.name,
-                "api": m.api.clone().unwrap_or(api_type.clone()),
-                "input": if m.input.is_empty() { vec!["text".to_string()] } else { m.input.clone() },
-            });
-
-            if let Some(cw) = m.context_window {
-                model_obj["contextWindow"] = json!(cw);
-            }
-            if let Some(mt) = m.max_tokens {
-                model_obj["maxTokens"] = json!(mt);
-            }
-            if let Some(r) = m.reasoning {
-                model_obj["reasoning"] = json!(r);
-            }
-            if let Some(cost) = &m.cost {
-                model_obj["cost"] = json!({
-                    "input": cost.input,
-                    "output": cost.output,
-                    "cacheRead": cost.cache_read,
-                    "cacheWrite": cost.cache_write,
-                });
+        .map(|model| {
+            let existing = if preserve_saved {
+                existing_provider["models"].as_array().and_then(|models| {
+                    models
+                        .iter()
+                        .find(|saved| saved["id"].as_str() == Some(model.id.as_str()))
+                })
             } else {
-                model_obj["cost"] = json!({
-                    "input": 0,
-                    "output": 0,
-                    "cacheRead": 0,
-                    "cacheWrite": 0,
-                });
+                None
+            };
+            let mut serialized = model.to_provider_json(&api_type, existing);
+            if preserve_saved && protocol_changed {
+                serialized["api"] = json!(api_type);
             }
-
-            model_obj
+            serialized
         })
         .collect();
 
-    // 构建 Provider 配置
-    let mut provider_config = json!({
-        "baseUrl": base_url,
-        "models": models_json,
-    });
+    let mut provider_config = if preserve_saved && existing_provider.is_object() {
+        existing_provider.clone()
+    } else {
+        json!({})
+    };
+    provider_config["baseUrl"] = json!(base_url);
+    provider_config["models"] = json!(models_json);
 
     // 处理 API Key：如果传入了新的非空 key，使用新的；否则保留原有的
     if let Some(key) = api_key {
@@ -660,7 +671,13 @@ pub async fn save_provider(
     // 将模型添加到 agents.defaults.models
     for model in &models {
         let full_id = format!("{}/{}", provider_name, model.id);
-        config["agents"]["defaults"]["models"][&full_id] = json!({});
+        if !preserve_saved
+            || config["agents"]["defaults"]["models"]
+                .get(&full_id)
+                .is_none()
+        {
+            config["agents"]["defaults"]["models"][&full_id] = json!({});
+        }
     }
 
     // 更新元数据
