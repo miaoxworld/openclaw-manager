@@ -63,6 +63,11 @@ const PROVIDER_ENDPOINTS: Record<string, ProviderEndpoint[]> = {
 };
 
 const MODEL_PRESETS: Record<string, Pick<ModelConfig, 'input' | 'reasoning' | 'cost'>> = {
+  'MiniMax-M4': {
+    input: ['text', 'image', 'video'],
+    reasoning: true,
+    cost: { input: 0.8, output: 3.1, cache_read: 0.05, cache_write: null },
+  },
   'MiniMax-M3': {
     input: ['text', 'image', 'video'],
     reasoning: true,

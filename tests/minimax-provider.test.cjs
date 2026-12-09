@@ -51,8 +51,8 @@ async function save(view) {
   return requests[0].args;
 }
 
-test('new MiniMax provider recommends only Flash, with M3 as the alternative', async () => {
-  assert.deepEqual(suggested_models.map(m => m.id), ['MiniMax-M3.1-Flash', 'MiniMax-M3']);
+test('new MiniMax provider recommends only Flash, with M4 and M3 as alternatives', async () => {
+  assert.deepEqual(suggested_models.map(m => m.id), ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3']);
   const args = await save(await render());
   assert.equal(args.baseUrl, 'https://api.minimax.io/anthropic');
   assert.equal(args.apiType, 'anthropic-messages');
@@ -62,6 +62,20 @@ test('new MiniMax provider recommends only Flash, with M3 as the alternative', a
   assert.deepEqual(args.models[0].input, ['text', 'image', 'video']);
   assert.equal(args.models[0].reasoning, true);
   assert.deepEqual(args.models[0].cost, { input: 0.15, output: 0.6, cache_read: 0.015, cache_write: null });
+});
+
+test('selecting M4 saves its direct model limits, capabilities and pricing', async () => {
+  const view = await render();
+  await act(async () => view.root.findAllByType('button').find(node => text(node).includes('Fast adaptive reasoning')).props.onClick());
+  await act(async () => view.root.findAllByType('button').find(node => text(node).includes('Multimodal adaptive reasoning')).props.onClick());
+  const args = await save(view);
+  assert.deepEqual(args.models.map(model => model.id), ['MiniMax-M4']);
+  const [model] = args.models;
+  assert.equal(model.context_window, 1000000);
+  assert.equal(model.max_tokens, 262144);
+  assert.deepEqual(model.input, ['text', 'image', 'video']);
+  assert.equal(model.reasoning, true);
+  assert.deepEqual(model.cost, { input: 0.8, output: 3.1, cache_read: 0.05, cache_write: null });
 });
 
 test('M3 remains an explicit alternative with standard-tier pricing', async () => {

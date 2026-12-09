@@ -356,6 +356,14 @@ pub async fn get_official_providers() -> Result<Vec<OfficialProvider>, String> {
                     recommended: true,
                 },
                 SuggestedModel {
+                    id: "MiniMax-M4".to_string(),
+                    name: "MiniMax M4".to_string(),
+                    description: Some("Multimodal adaptive reasoning".to_string()),
+                    context_window: Some(1000000),
+                    max_tokens: Some(262144),
+                    recommended: false,
+                },
+                SuggestedModel {
                     id: "MiniMax-M3".to_string(),
                     name: "MiniMax M3".to_string(),
                     description: Some("Flagship reasoning".to_string()),
