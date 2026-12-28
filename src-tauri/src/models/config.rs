@@ -102,10 +102,10 @@ pub struct ModelConfig {
     #[serde(default)]
     pub input: Vec<String>,
     /// 上下文窗口大小
-    #[serde(rename = "contextWindow", default)]
+    #[serde(rename = "contextWindow", alias = "context_window", default)]
     pub context_window: Option<u32>,
     /// 最大输出 Token
-    #[serde(rename = "maxTokens", default)]
+    #[serde(rename = "maxTokens", alias = "max_tokens", default)]
     pub max_tokens: Option<u32>,
     /// 是否支持推理模式
     #[serde(default)]

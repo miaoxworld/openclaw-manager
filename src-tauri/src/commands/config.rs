@@ -50,10 +50,6 @@ pub async fn get_config() -> Result<Value, String> {
 #[command]
 pub async fn save_config(config: Value) -> Result<String, String> {
     info!("[保存配置] 保存 openclaw.json 配置...");
-    debug!(
-        "[保存配置] 配置内容: {}",
-        serde_json::to_string_pretty(&config).unwrap_or_default()
-    );
     match save_openclaw_config(&config) {
         Ok(_) => {
             info!("[保存配置] ✓ 配置保存成功");
@@ -177,6 +173,10 @@ pub async fn get_dashboard_url() -> Result<String, String> {
 }
 
 // ============ AI 配置相关命令 ============
+
+const GREENPT_EU: &str = "https://api.greenpt.ai/v1";
+const GREENPT_DEEPSEEK: &str = "deepseek-v4.1-flash-1214";
+const GREENPT_GLM: &str = "glm-5.4";
 
 /// 获取官方 Provider 列表（预设模板）
 #[command]
@@ -320,6 +320,33 @@ pub async fn get_official_providers() -> Result<Vec<OfficialProvider>, String> {
             ],
         },
         OfficialProvider {
+            id: "greenpt".to_string(),
+            name: "GreenPT (EU)".to_string(),
+            icon: "🟢".to_string(),
+            default_base_url: Some(GREENPT_EU.to_string()),
+            api_type: "openai-completions".to_string(),
+            requires_api_key: true,
+            docs_url: Some("https://docs.greenpt.ai/models".to_string()),
+            suggested_models: vec![
+                SuggestedModel {
+                    id: GREENPT_DEEPSEEK.to_string(),
+                    name: "DeepSeek V4.1 Flash 1214".to_string(),
+                    description: Some("支持订阅或按量付费".to_string()),
+                    context_window: Some(1_000_000),
+                    max_tokens: Some(262_144),
+                    recommended: true,
+                },
+                SuggestedModel {
+                    id: GREENPT_GLM.to_string(),
+                    name: "GLM-5.4".to_string(),
+                    description: Some("需要 API 余额".to_string()),
+                    context_window: Some(1_000_000),
+                    max_tokens: Some(128_000),
+                    recommended: false,
+                },
+            ],
+        },
+        OfficialProvider {
             id: "glm".to_string(),
             name: "GLM (智谱)".to_string(),
             icon: "🔷".to_string(),
@@ -432,7 +459,6 @@ pub async fn get_ai_config() -> Result<AIConfigOverview, String> {
     info!("[AI 配置] 配置文件路径: {}", config_path);
 
     let config = load_openclaw_config()?;
-    debug!("[AI 配置] 配置内容: {}", serde_json::to_string_pretty(&config).unwrap_or_default());
 
     // 解析主模型
     let primary_model = config
@@ -582,6 +608,7 @@ pub async fn save_provider(
     }
 
     // 构建模型配置
+    let greenpt = provider_name == "greenpt" && base_url.trim_end_matches('/') == GREENPT_EU;
     let models_json: Vec<Value> = models
         .iter()
         .map(|m| {
@@ -617,6 +644,9 @@ pub async fn save_provider(
                 });
             }
 
+            if greenpt && model_obj["api"] == "openai-completions" {
+                apply_greenpt_defaults(m, &mut model_obj);
+            }
             model_obj
         })
         .collect();
@@ -674,6 +704,60 @@ pub async fn save_provider(
     info!("[保存 Provider] ✓ Provider {} 保存成功", provider_name);
 
     Ok(format!("Provider {} 已保存", provider_name))
+}
+
+// 与 https://github.com/Green-PT/openclaw-greenpt 的欧盟模型预设保持一致。
+fn apply_greenpt_defaults(model: &ModelConfig, output: &mut Value) {
+    let (input, response, cache_read) = match model.id.as_str() {
+        GREENPT_DEEPSEEK => (0.364922, 1.438222, 0.075131),
+        GREENPT_GLM => (1.2834, 4.224525, 0.2139),
+        _ => return,
+    };
+    if model.cost.is_none() {
+        // 每百万 token 的估算费用（美元）
+        output["cost"] = json!({
+            "input": input, "output": response, "cacheRead": cache_read, "cacheWrite": 0,
+        });
+    }
+    // GLM-5.4 无法关闭推理，关闭时使用最低档。
+    let can_disable = model.id == GREENPT_DEEPSEEK;
+    let efforts = if can_disable {
+        json!(["none", "low", "high", "max"])
+    } else {
+        json!(["low", "high", "max"])
+    };
+    output["reasoning"] = json!(true);
+    output["compat"] = json!({
+        "maxTokensField": "max_tokens",
+        "supportsStore": false,
+        "supportsUsageInStreaming": true,
+        "supportsReasoningEffort": true,
+        "supportedReasoningEfforts": efforts,
+        "defaultThinkingLevel": if can_disable { "off" } else { "low" },
+    });
+    output["thinkingLevelMap"] = json!({
+        "off": if can_disable { "none" } else { "low" },
+        "low": "low", "high": "high", "max": "max",
+    });
+}
+
+#[test]
+fn greenpt_preserves_form_limits_and_maps_reasoning() {
+    for (id, limit, off) in [
+        (GREENPT_DEEPSEEK, 262_144, "none"),
+        (GREENPT_GLM, 128_000, "low"),
+    ] {
+        let model: ModelConfig = serde_json::from_value(json!({
+            "id": id, "name": id, "context_window": 1_000_000, "max_tokens": limit,
+        }))
+        .unwrap();
+        let mut output = json!(model);
+        apply_greenpt_defaults(&model, &mut output);
+        assert_eq!(output["contextWindow"], 1_000_000);
+        assert_eq!(output["maxTokens"], limit);
+        assert_eq!(output["compat"]["maxTokensField"], "max_tokens");
+        assert_eq!(output["thinkingLevelMap"]["off"], off);
+    }
 }
 
 /// 删除 Provider
